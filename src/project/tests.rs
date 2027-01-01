@@ -578,3 +578,39 @@ fn declared_packages_are_queryable() {
     assert!(!p.facts[0].promoted.contains_key("resolved_version"));
     assert_eq!(p.facts[0].promoted["unresolved_lock"], "pnpm-lock.yaml");
 }
+
+#[test]
+fn methods_of_one_path_stay_with_their_handlers() {
+    // Enola's route id ignores the method, so these are records of one fact.
+    let (route, read, remove, client) = (id(1), id(2), id(3), id(4));
+    let server = |method: &str, line: i64, handler: &str| {
+        json!({"kind":"route","name":"/me","repo":"api","id":route,"line":line,
+            "props":{"role":"server","method":method},
+            "relations":[{"kind":"handled_by","target":"h","target_id":handler}]})
+    };
+    let p = project(&records(&[
+        server("DELETE", 9, &remove),
+        server("GET", 3, &read),
+        server("HEAD", 3, &read),
+        json!({"kind":"symbol","name":"read","repo":"api","id":read}),
+        json!({"kind":"symbol","name":"remove","repo":"api","id":remove}),
+        json!({"kind":"route","name":"/me","repo":"web","id":client,"props":{"role":"client","method":"GET",
+            "matched_routes":[{"id":route,"method":"GET","confidence":"verified"}]}}),
+    ]))
+    .unwrap();
+    let r = p.facts.iter().find(|f| f.enola_id == route).unwrap();
+    assert!(!r.promoted.contains_key("method"), "the records disagree");
+    assert_eq!(r.promoted["methods"], json!(["DELETE", "GET", "HEAD"]));
+    let handlers: Vec<_> = group(&p, RelType::HandledBy, Target::Fact)
+        .iter()
+        .map(|e| (e.dst.as_str(), e.methods.join(",")))
+        .collect();
+    assert_eq!(
+        handlers,
+        [
+            (read.as_str(), "GET,HEAD".to_string()),
+            (remove.as_str(), "DELETE".to_string())
+        ]
+    );
+    assert_eq!(p.route_matches[0].methods, ["GET"]);
+}

@@ -63,6 +63,9 @@ const MATCH_DST_REF: &str = "MATCH (b:EnolaRef {ref_key: $snapshot_key + '/' + r
 /// The statement for one edge group.
 pub fn edge_statement(t: RelType, target: Target) -> String {
     let (dst, set) = match target {
+        Target::Fact if t == RelType::HandledBy => {
+            (MATCH_DST_FACT, "r.methods = row.methods, r.resolved = true")
+        }
         Target::Fact => (MATCH_DST_FACT, "r.resolved = true"),
         Target::Ref => (MATCH_DST_REF, "r.resolved = false, r.origin = row.origin"),
     };
@@ -77,7 +80,7 @@ pub const WRITE_ROUTE_MATCHES: &str = "UNWIND $rows AS row \
      MATCH (a:EnolaFact {fact_key: $snapshot_key + '/' + row.src}) \
      MATCH (b:EnolaFact {fact_key: $snapshot_key + '/' + row.dst}) \
      MERGE (a)-[m:ENOLA_MATCHES_ROUTE]->(b) \
-     SET m.confidence = row.confidence, m.confidences = row.confidences";
+     SET m.confidence = row.confidence, m.confidences = row.confidences, m.methods = row.methods";
 
 pub const WRITE_CALLERS: &str = "UNWIND $rows AS row \
      MATCH (a:EnolaFact {fact_key: $snapshot_key + '/' + row.src}) \
@@ -419,9 +422,10 @@ pub fn starters() -> Vec<String> {
     vec![
         "MATCH (:EnolaSource)-[:ENOLA_LATEST]->(s:EnolaSnapshot) \
          MATCH (client:EnolaFact {snapshot_key: s.snapshot_key})-[m:ENOLA_MATCHES_ROUTE]->(route:EnolaFact)\
-         -[:ENOLA_HANDLED_BY]->(handler:EnolaFact) WHERE client.repo <> route.repo \
+         -[h:ENOLA_HANDLED_BY]->(handler:EnolaFact) WHERE client.repo <> route.repo \
+         AND (m.methods IS NULL OR h.methods IS NULL OR '*' IN h.methods OR any(x IN m.methods WHERE x IN h.methods)) \
          RETURN client.repo AS caller_repo, client.repo_file AS caller_file, client.line AS caller_line, \
-         route.method AS method, route.name AS path, handler.repo AS handler_repo, handler.name AS handler, \
+         h.methods AS methods, route.name AS path, handler.repo AS handler_repo, handler.name AS handler, \
          m.confidence AS confidence ORDER BY caller_repo, caller_file, caller_line LIMIT 50"
             .into(),
         "MATCH (:EnolaSource)-[:ENOLA_LATEST]->(s:EnolaSnapshot) \
@@ -479,7 +483,7 @@ mod tests {
             MARK,
             COUNT_EDGES,
         ] {
-            assert!(!s.contains("v2/"), "{s}");
+            assert!(!s.contains("v3/"), "{s}");
             assert!(s.contains("$snapshot_key"), "{s}");
         }
     }

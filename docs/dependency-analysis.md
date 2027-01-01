@@ -67,9 +67,9 @@ MATCH (p:EnolaFact {snapshot_key: s.snapshot_key, name: 'pkg:pypi/openai'})<-[:E
 WITH DISTINCT s, p, i.repo_file AS file
 MATCH (f:EnolaFact {snapshot_key: s.snapshot_key, kind: 'symbol', repo_file: file})
 MATCH (c:EnolaFact)-[:ENOLA_CALLS*0..4]->(f)
-OPTIONAL MATCH (route:EnolaFact {kind: 'route'})-[:ENOLA_HANDLED_BY]->(c)
+OPTIONAL MATCH (route:EnolaFact {kind: 'route'})-[h:ENOLA_HANDLED_BY]->(c)
 RETURN p.repo AS repo, collect(DISTINCT file) AS files, count(DISTINCT c) AS symbols,
-       collect(DISTINCT route.method + ' ' + route.name) AS routes
+       collect(DISTINCT h.methods[0] + ' ' + route.name) AS routes
 ```
 
 This works per file, not per function: it includes everything in an importing file. In mealie it leads from one file to
