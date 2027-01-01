@@ -451,6 +451,13 @@ Original Phase 4 scope:
 
 ## Maintenance log
 
+### 2027-01-01: HTTP methods per handler (unreleased)
+
+- **Bug**: Enola's route id ignores the method, so `GET /me` and `DELETE /me` are records of one fact. The projection
+  merged them and withheld `method`, so nothing said which handler served which (58 of mealie's 283 route ids).
+- **Fix**, projection `v3`: `methods` on `ENOLA_HANDLED_BY`, on `ENOLA_MATCHES_ROUTE` and on the route fact. The
+  cross-repository starter query returns only handlers for the method called.
+
 ### 2027-01-01: Enola 0.5.11, Relate 1.7.0 (v0.2.0)
 
 - **Enola 0.5.3 → 0.5.11** (D17 flow). What changed for us:
@@ -477,10 +484,11 @@ Literal Cypher (`report_output` starters take no parameters):
 // Cross-repo HTTP calls resolved to handlers, latest snapshot per source
 MATCH (:EnolaSource)-[:ENOLA_LATEST]->(s:EnolaSnapshot)
 MATCH (client:EnolaFact {snapshot_key: s.snapshot_key})
-      -[m:ENOLA_MATCHES_ROUTE]->(route:EnolaFact)-[:ENOLA_HANDLED_BY]->(handler:EnolaFact)
+      -[m:ENOLA_MATCHES_ROUTE]->(route:EnolaFact)-[h:ENOLA_HANDLED_BY]->(handler:EnolaFact)
 WHERE client.repo <> route.repo
+  AND (m.methods IS NULL OR h.methods IS NULL OR '*' IN h.methods OR any(x IN m.methods WHERE x IN h.methods))
 RETURN client.repo AS caller_repo, client.repo_file AS caller_file, client.line AS caller_line,
-       route.method AS method, route.name AS path,
+       h.methods AS methods, route.name AS path,
        handler.repo AS handler_repo, handler.name AS handler, m.confidence AS confidence
 ORDER BY caller_repo, caller_file, caller_line
 LIMIT 50

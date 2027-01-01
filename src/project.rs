@@ -199,6 +199,10 @@ pub struct EdgeRow {
     /// for [`Target::Ref`], and only when its records agree.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    /// The HTTP methods a handler serves its route with, sorted. Set only for
+    /// [`RelType::HandledBy`]: one route fact covers every method of a path.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub methods: Vec<String>,
 }
 
 /// All edges of one type to one kind of endpoint: one static Cypher template.
@@ -219,6 +223,9 @@ pub struct MatchRow {
     pub confidence: Option<String>,
     /// Every distinct confidence reported, sorted.
     pub confidences: Vec<String>,
+    /// The HTTP methods of the matched server routes, sorted.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub methods: Vec<String>,
 }
 
 /// A fact-to-fact pair (`ENOLA_CALLER`: client route → calling symbol).
@@ -345,6 +352,15 @@ fn fact_row(id: &str, rs: &[&Record]) -> FactRow {
             promoted.insert((*key).to_string(), v.clone());
         }
     }
+    // Enola gives a path one id whatever its method, so `GET /x` and
+    // `DELETE /x` are records of one fact. `method` is withheld when they
+    // disagree; `methods` always lists them.
+    if first.kind == "route" {
+        let methods: BTreeSet<&str> = rs.iter().filter_map(|r| method(&r.fact.props)).collect();
+        if !methods.is_empty() {
+            promoted.insert("methods".into(), methods.into_iter().collect());
+        }
+    }
 
     // A JSON array of the original lines, byte for byte.
     let raw_records = (rs.len() > 1).then(|| {
@@ -372,6 +388,18 @@ fn fact_row(id: &str, rs: &[&Record]) -> FactRow {
 
 /// A deduplicated relation: type, fallback kind, source id, target.
 type EdgeKey<'a> = (RelType, Option<&'a str>, &'a str, &'a str);
+
+/// The HTTP method a record's props or a `matched_routes` entry state.
+fn method(props: &Map<String, Value>) -> Option<&str> {
+    props
+        .get("method")
+        .and_then(Value::as_str)
+        .filter(|m| !m.is_empty())
+}
+
+fn owned(set: Option<&BTreeSet<&str>>) -> Vec<String> {
+    set.into_iter().flatten().map(|s| s.to_string()).collect()
+}
 
 /// The only member of `set`, if it has exactly one.
 fn single(set: &BTreeSet<&str>) -> Option<String> {
@@ -418,7 +446,9 @@ pub fn project(records: &[Record]) -> Result<Projection, ArtifactError> {
     let mut unresolved: BTreeSet<EdgeKey> = BTreeSet::new();
     let mut ref_targets: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     let mut edge_origins: BTreeMap<EdgeKey, BTreeSet<&str>> = BTreeMap::new();
+    let mut edge_methods: BTreeMap<EdgeKey, BTreeSet<&str>> = BTreeMap::new();
     let mut matches: BTreeMap<(&str, &str), BTreeSet<&str>> = BTreeMap::new();
+    let mut match_methods: BTreeMap<(&str, &str), BTreeSet<&str>> = BTreeMap::new();
     let mut callers: BTreeSet<(&str, &str)> = BTreeSet::new();
 
     for r in records {
@@ -435,7 +465,14 @@ pub fn project(records: &[Record]) -> Result<Projection, ArtifactError> {
                             target_id: tid.clone(),
                         });
                     }
-                    resolved.insert((t, kind, src, tid.as_str()));
+                    let key = (t, kind, src, tid.as_str());
+                    if t == RelType::HandledBy {
+                        edge_methods
+                            .entry(key)
+                            .or_default()
+                            .extend(method(&r.fact.props));
+                    }
+                    resolved.insert(key);
                 }
                 None => {
                     let key = (t, kind, src, rel.target.as_str());
@@ -456,6 +493,10 @@ pub fn project(records: &[Record]) -> Result<Projection, ArtifactError> {
                         if let Some(c) = m.get("confidence").and_then(Value::as_str) {
                             conf.insert(c);
                         }
+                        match_methods
+                            .entry((src, dst))
+                            .or_default()
+                            .extend(m.as_object().and_then(method));
                     }
                     Some(_) => stats.skipped_prop_refs += 1,
                     None => stats.matches_without_id += 1,
@@ -489,6 +530,10 @@ pub fn project(records: &[Record]) -> Result<Projection, ArtifactError> {
                 origin: match target {
                     Target::Fact => None,
                     Target::Ref => edge_origins.get(key).and_then(single),
+                },
+                methods: match target {
+                    Target::Fact => owned(edge_methods.get(key)),
+                    Target::Ref => Vec::new(),
                 },
             });
         }
@@ -528,6 +573,7 @@ pub fn project(records: &[Record]) -> Result<Projection, ArtifactError> {
         route_matches: matches
             .into_iter()
             .map(|((src, dst), confs)| MatchRow {
+                methods: owned(match_methods.get(&(src, dst))),
                 src: src.to_string(),
                 dst: dst.to_string(),
                 confidence: (confs.len() == 1).then(|| confs.iter().next().unwrap().to_string()),
