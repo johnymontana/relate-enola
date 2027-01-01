@@ -16,7 +16,13 @@ case "$(uname -s)-$(uname -m)" in
 	Darwin-x86_64) asset=relate-darwin-amd64 ;;
 	*) echo "unsupported platform $(uname -s)-$(uname -m)" >&2; exit 1 ;;
 esac
-[ "$tag" = latest ] && tag=$(gh release view -R relatedb/relate --json tagName --jq .tagName)
+# Relate's repository also publishes extension releases, and GitHub's "latest" can
+# be one of those, so take the highest vX.Y.Z tag.
+if [ "$tag" = latest ]; then
+	tag=$(gh release list -R relatedb/relate --exclude-drafts --exclude-pre-releases -L 100 --json tagName \
+		--jq '[.[].tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | max_by(ltrimstr("v") | split(".") | map(tonumber)) // empty')
+	[ -n "$tag" ] || { echo "no vX.Y.Z release found in relatedb/relate" >&2; exit 1; }
+fi
 mkdir -p "$dir"
 cd "$dir"
 gh release download "$tag" -R relatedb/relate -p "$asset" -p SHA256SUMS --clobber
