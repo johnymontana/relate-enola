@@ -65,7 +65,7 @@ The dashed orange call builds its path at runtime. Enola reports it as unmatched
 | `(:EnolaFact)` | One Enola fact: `kind` (`symbol`, `module`, `route`, `dependency`, `service`, …), `repo`, `name`, `repo_file`, `line`, `end_line`, contract props (`symbol_kind`, `method`, `role`, `unmatched_by_server`, a package's `resolved_version`, …), and all props as `props_json` |
 | `(:EnolaRef)` | A relation target outside the snapshot (stdlib, third-party, ambiguous names), shared by everything that references it. `origin` is `stdlib`, `external` or `framework` where Enola can tell |
 | `ENOLA_CALLS`, `ENOLA_IMPORTS`, `ENOLA_DECLARES`, `ENOLA_HANDLED_BY`, `ENOLA_DEPENDS_ON`, … | Enola's relations, one type per kind; `resolved: true` to a fact, `false` to a ref. Unknown kinds become `ENOLA_RELATION {kind}` |
-| `ENOLA_MATCHES_ROUTE {confidence}` | A client call site matched to the server route it reaches (`verified` or `probable`) |
+| `ENOLA_MATCHES_ROUTE {confidence}` | A client call site matched to the server route it reaches (`verified` or `probable`). `methods` on it, and on `ENOLA_HANDLED_BY`, says which HTTP methods: one route node covers every method of a path |
 | `ENOLA_REQUESTS` | Enola's own relation for the same match, across repositories only and without the confidence (Enola 0.5.10+) |
 | `ENOLA_CALLER` | A client call site to the function that makes the call |
 
@@ -76,6 +76,7 @@ different sources never share nodes, even when their contents are identical.
 
 | | Enola bundled | Relate |
 | --- | --- | --- |
+| `main` (unreleased, projection `v3`) | 0.5.11 | 1.1.0 or newer; tested on 1.1.0 and 1.7.0 |
 | **v0.2.0** (latest release) | 0.5.11 | 1.1.0 or newer; tested on 1.1.0 and 1.7.0 |
 | **v0.1.0** | 0.5.3 | 1.1.0 or newer |
 
@@ -83,6 +84,13 @@ macOS or Linux, x86_64 or arm64. On Linux, Relate sets the glibc floor: 2.34 for
 
 v0.2.0 writes projection `v2`, which adds `ENOLA_REQUESTS`, the origin of outside references and package versions. The first run over a graph written by v0.1.0
 imports the source again and replaces the old snapshot (`--keep-snapshots` keeps both).
+
+Projection `v3`, on `main`, gives each route handler its own HTTP `methods`.
+
+## Explore and use the graph
+
+- [`showcase/`](showcase/README.md): a web page that opens packaged graphs of real codebases and queries them in the browser.
+- [`docs/agents.md`](docs/agents.md): text that teaches a coding agent the graph, and what we measured.
 
 ## Install
 
@@ -149,9 +157,10 @@ The summary of each run prints these:
 // Cross-repo HTTP calls resolved to their handlers
 MATCH (:EnolaSource)-[:ENOLA_LATEST]->(s:EnolaSnapshot)
 MATCH (client:EnolaFact {snapshot_key: s.snapshot_key})
-      -[m:ENOLA_MATCHES_ROUTE]->(route:EnolaFact)-[:ENOLA_HANDLED_BY]->(handler:EnolaFact)
+      -[m:ENOLA_MATCHES_ROUTE]->(route:EnolaFact)-[h:ENOLA_HANDLED_BY]->(handler:EnolaFact)
 WHERE client.repo <> route.repo
-RETURN client.repo, client.repo_file, client.line, route.method, route.name,
+  AND (m.methods IS NULL OR h.methods IS NULL OR '*' IN h.methods OR any(x IN m.methods WHERE x IN h.methods))
+RETURN client.repo, client.repo_file, client.line, h.methods, route.name,
        handler.repo, handler.name, m.confidence
 ORDER BY client.repo, client.repo_file, client.line LIMIT 50
 
