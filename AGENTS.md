@@ -22,6 +22,8 @@ Start with [README.md](README.md) for behavior and [PLAN.md](PLAN.md) for the de
 | `package/extension.json` | The extension manifest |
 | `enola.lock.toml` | The pinned Enola: version, URLs, digests |
 | `docs/dependency-analysis.md` | Dependency and security queries, with their limits; re-run them after an Enola upgrade |
+| `docs/agents.md` | The text that teaches an agent the graph, with trial results |
+| `showcase/` | The web explorer and its packaged graphs; `npm test` there runs its queries. Rebuild the graphs after a projection change |
 | `notes/spike/` | The Phase 0 prototype, kept for reference; not built |
 
 ## Checks

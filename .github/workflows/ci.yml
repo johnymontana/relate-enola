@@ -33,6 +33,18 @@ jobs:
       - name: "Test (offline: no Enola, no Relate)"
         run: cargo test --all-targets
 
+  showcase:
+    name: showcase
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: showcase
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
   msrv:
     name: msrv (1.87)
     runs-on: ubuntu-latest

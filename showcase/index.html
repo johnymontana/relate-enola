@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Code graph explorer</title>
+<meta name="description" content="Explore real codebases as graphs. Each graph is a Relate bundle made by enola-to-graph and queried with Cypher in your browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231a3cc4'/%3E%3Cpath d='M3 3h4v6H3zM9 7h4v6H9z' fill='%23ffe14d'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<header>
+  <h1>Code graph explorer</h1>
+  <label>Codebase <select id="graph"></select></label>
+  <label class="file">Open a .rl file<input type="file" id="file" accept=".rl,.gz"></label>
+  <p id="facts" role="status"></p>
+</header>
+<nav id="lenses" aria-label="Use cases"></nav>
+<main>
+  <section id="stage" aria-label="Map of files">
+    <svg id="map" role="img" aria-label="Every file in the codebase, sized by the number of symbols it declares"></svg>
+    <div id="bar"><p id="finding" aria-live="polite"></p><div id="legend"></div><button id="reset" type="button">Reset zoom</button></div>
+    <div id="tip" hidden></div>
+    <div id="busy" role="status">Loading Relate (about 17 MB, once)…</div>
+  </section>
+  <aside id="panel"></aside>
+</main>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
