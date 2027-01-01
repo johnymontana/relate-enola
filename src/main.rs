@@ -170,13 +170,14 @@ fn summary(
             .to_string()
     } else {
         format!(
-            "imported {} facts ({} records), {} resolved relations, {} relations to {} external/unresolved targets, \
+            "imported {} facts ({} records), {} resolved relations, {} relations to {} external/unresolved targets{}, \
              {} route matches, {} callers",
             s.distinct_facts,
             s.raw_records,
             s.resolved_relations,
             s.ref_relations,
             s.refs,
+            origins(&s.refs_by_origin),
             s.route_matches,
             s.callers
         )
@@ -236,4 +237,13 @@ fn quality_line(q: &Value, unmatched: u64) -> String {
     }
     parts.push(format!("{unmatched} unmatched HTTP calls"));
     format!("coverage: {}", parts.join(", "))
+}
+
+/// ` (4 external, 3 stdlib)`, or nothing when there are no refs.
+fn origins(by_origin: &std::collections::BTreeMap<String, u64>) -> String {
+    if by_origin.is_empty() {
+        return String::new();
+    }
+    let parts: Vec<String> = by_origin.iter().map(|(o, n)| format!("{n} {o}")).collect();
+    format!(" ({})", parts.join(", "))
 }

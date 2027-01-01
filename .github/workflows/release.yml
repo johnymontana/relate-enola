@@ -142,7 +142,7 @@ jobs:
             echo "relate run enola-to-graph . -d ../architecture.rl"
             echo '```'
             echo
-            echo "Requires Relate 1.1.0 or newer (on Linux, Relate needs glibc 2.39+). macOS and Linux, x86_64 and arm64."
+            echo "Requires Relate 1.1.0 or newer (on Linux, Relate 1.7 needs glibc 2.34+; 1.1 needs 2.39+). macOS and Linux, x86_64 and arm64."
             echo
             echo "macOS: \`relate extension install\` is unaffected by quarantine. If you download a tarball in a browser"
             echo "and unpack it by hand, run \`xattr -d com.apple.quarantine enola-to-graph\`."

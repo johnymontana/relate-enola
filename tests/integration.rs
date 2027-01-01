@@ -18,10 +18,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
 
-const CROSS: &str = "cross-repo-v0.5.3";
-const ORDERS: &str = "orders-api-v0.5.3";
-const CROSS_ID: &str = "sha256:175d56ebd9c60d648ee400894e51c0d2c3beafd3f6c72c5646ee682f834f4eda";
-const ORDERS_ID: &str = "sha256:9c303fee5dc65c47bdda3403009d9d6979c1c945b7718ed78ecb0d64a52dae8b";
+const CROSS: &str = "cross-repo-v0.5.11";
+const ORDERS: &str = "orders-api-v0.5.11";
+const CROSS_ID: &str = "sha256:a7f65bc331ca1f18e976655a52db951ccd5116e87934619e00d1f8a880d58ae9";
+const ORDERS_ID: &str = "sha256:491c7991bf424c30b86262487116355a22f8fb85e847b091510ef58c1e76fc42";
 
 /// The installed extension, shared by every test in this binary.
 struct Shared {
@@ -227,7 +227,7 @@ fn write_snapshot(dir: &Path, lines: &[String], snapshot_id: &str) {
     let receipt = json!({
         "snapshot_id": snapshot_id,
         "format_version": 1,
-        "enola_version": "0.5.3",
+        "enola_version": "0.5.11",
         "output_hashes": {"facts.jsonl": hex::sha256_tagged(body.as_bytes())},
         "fact_count": lines.len(),
         "quality": {"files_seen": 1, "files_parsed": 1, "parse_errors": 0},
@@ -270,7 +270,7 @@ fn golden_import_answers_the_starter_queries() {
     let (src, db) = (h.src("cross"), h.db("g"));
     copy_fixture(CROSS, &src);
     let out = h.import_ok(&src, &db, &[]);
-    assert!(out.contains("imported 20 facts"), "{out}");
+    assert!(out.contains("imported 22 facts"), "{out}");
     assert!(
         out.contains("MATCH (:EnolaSource)-[:ENOLA_LATEST]"),
         "starters are printed: {out}"
@@ -312,7 +312,7 @@ fn golden_import_answers_the_starter_queries() {
             h.n(&db, ENOLA_RELS),
             h.n(&db, SNAPSHOTS)
         ),
-        (20, 8, 29, 1)
+        (22, 7, 31, 1)
     );
     let marker = h.query(
         &db,
@@ -322,9 +322,36 @@ fn golden_import_answers_the_starter_queries() {
     assert_eq!(
         marker,
         [
-            json!({"id": CROSS_ID, "v": "0.5.3", "raw": 20, "distinct": 20,
-                "digest": "sha256:5e230ea16edc9f5e851b78d7e14af463ccd2bd4fc95b8bcba2922bade50a7696"})
+            json!({"id": CROSS_ID, "v": "0.5.11", "raw": 22, "distinct": 22,
+                "digest": "sha256:3e7b37becbbd035799fa846578455f580066f7ea0e08cc83478a4ad2d8af089c"})
         ]
+    );
+}
+
+#[test]
+fn origins_and_packages_are_queryable() {
+    let h = harness!();
+    let (src, db) = (h.src("cross"), h.db("deps"));
+    copy_fixture(CROSS, &src);
+    h.import_ok(&src, &db, &[]);
+    assert_eq!(
+        h.query(
+            &db,
+            "MATCH (:EnolaFact)-[c:ENOLA_CALLS]->(r:EnolaRef) WHERE c.origin = r.origin \
+             RETURN r.origin AS origin, count(DISTINCT r) AS refs ORDER BY origin",
+        ),
+        [
+            json!({"origin": "external", "refs": 3}),
+            json!({"origin": "stdlib", "refs": 2}),
+        ]
+    );
+    assert_eq!(
+        h.query(
+            &db,
+            "MATCH (i:EnolaFact)-[:ENOLA_IMPORTS]->(p:EnolaFact {type: 'package'}) \
+             RETURN i.repo_file AS file, p.name AS package, p.resolved_version AS version, p.dev AS dev",
+        ),
+        [json!({"file": "server.go", "package": "pkg:golang/github.com/gorilla/mux", "version": "v1.8.1", "dev": false})]
     );
 }
 
@@ -338,7 +365,7 @@ fn replaying_a_snapshot_is_a_noop() {
     let out = h.import_ok(&src, &db, &[]);
     assert!(out.contains("already imported"), "{out}");
     assert_eq!(h.query(&db, BY_TYPE), before);
-    assert_eq!((h.n(&db, FACTS), h.n(&db, SNAPSHOTS)), (20, 1));
+    assert_eq!((h.n(&db, FACTS), h.n(&db, SNAPSHOTS)), (22, 1));
 }
 
 #[test]
@@ -356,7 +383,7 @@ fn a_failed_import_is_invisible_and_a_rerun_converges() {
     assert!(text(&out).contains("[graph]"), "{}", text(&out));
     assert_eq!(
         h.n(&db, FACTS),
-        20,
+        22,
         "facts committed before the failure stay (per-batch)"
     );
     assert_eq!(h.n(&db, REFS), 0);
@@ -368,7 +395,7 @@ fn a_failed_import_is_invisible_and_a_rerun_converges() {
     );
 
     let out = h.import_ok(&src, &db, &[]);
-    assert!(out.contains("imported 20 facts"), "{out}");
+    assert!(out.contains("imported 22 facts"), "{out}");
     h.import_ok(&src, &fresh, &[]);
     assert_eq!(
         h.query(&db, BY_TYPE),
@@ -377,7 +404,7 @@ fn a_failed_import_is_invisible_and_a_rerun_converges() {
     );
     assert_eq!(
         (h.n(&db, FACTS), h.n(&db, REFS), h.n(&db, SNAPSHOTS)),
-        (20, 8, 1)
+        (22, 7, 1)
     );
 }
 
@@ -393,13 +420,13 @@ fn a_failed_new_snapshot_leaves_the_previous_one_latest() {
     assert_eq!(h.latest_id(&db, &src).as_deref(), Some(CROSS_ID));
     assert_eq!(
         h.n(&db, "MATCH (:EnolaSource)-[:ENOLA_LATEST]->(s) MATCH (f:EnolaFact {snapshot_key: s.snapshot_key}) RETURN count(f) AS n"),
-        20,
+        22,
         "the previous snapshot is intact"
     );
     let out = h.import_ok(&src, &db, &[]);
     assert!(out.contains("pruned 1 older snapshot"), "{out}");
     assert_eq!(h.latest_id(&db, &src).as_deref(), Some(ORDERS_ID));
-    assert_eq!((h.n(&db, FACTS), h.n(&db, SNAPSHOTS)), (10, 1));
+    assert_eq!((h.n(&db, FACTS), h.n(&db, SNAPSHOTS)), (11, 1));
 }
 
 #[test]
@@ -413,13 +440,13 @@ fn new_snapshots_prune_old_ones_unless_kept() {
     assert!(out.contains("pruned 1 older snapshot"), "{out}");
     assert_eq!(
         (h.n(&db, FACTS), h.n(&db, REFS), h.n(&db, SNAPSHOTS)),
-        (10, 7, 1)
+        (11, 6, 1)
     );
 
     // --keep-snapshots retains completed history and moves LATEST.
     copy_fixture(CROSS, &src);
     h.import_ok(&src, &db, &["--keep-snapshots"]);
-    assert_eq!((h.n(&db, FACTS), h.n(&db, SNAPSHOTS)), (30, 2));
+    assert_eq!((h.n(&db, FACTS), h.n(&db, SNAPSHOTS)), (33, 2));
     assert_eq!(h.latest_id(&db, &src).as_deref(), Some(CROSS_ID));
 
     // An orphaned partial import is removed even with --keep-snapshots.
@@ -431,7 +458,7 @@ fn new_snapshots_prune_old_ones_unless_kept() {
         .success());
     assert_eq!(
         h.n(&db, FACTS),
-        40,
+        44,
         "the orphan's facts are present but unmarked"
     );
     write_snapshot(&src, &orders, &sid(4));
@@ -440,7 +467,7 @@ fn new_snapshots_prune_old_ones_unless_kept() {
         out.contains("pruned 1 older snapshot"),
         "the orphan is pruned: {out}"
     );
-    assert_eq!((h.n(&db, FACTS), h.n(&db, SNAPSHOTS)), (40, 3));
+    assert_eq!((h.n(&db, FACTS), h.n(&db, SNAPSHOTS)), (44, 3));
     assert_eq!(
         h.n(
             &db,
@@ -463,7 +490,7 @@ fn identical_snapshots_from_two_sources_stay_isolated() {
     h.import_ok(&b, &db, &[]);
     assert_eq!(
         (h.n(&db, FACTS), h.n(&db, SNAPSHOTS)),
-        (40, 2),
+        (44, 2),
         "same snapshot_id, two snapshot keys"
     );
     assert_eq!(
@@ -477,7 +504,7 @@ fn identical_snapshots_from_two_sources_stay_isolated() {
     assert_eq!(h.latest_id(&db, &b).as_deref(), Some(CROSS_ID));
     assert_eq!(
         (h.n(&db, FACTS), h.n(&db, SNAPSHOTS)),
-        (30, 2),
+        (33, 2),
         "pruning a never touches b"
     );
 }
@@ -498,7 +525,7 @@ fn source_name_overrides_the_path_identity() {
         ),
         1
     );
-    assert_eq!((h.n(&db, FACTS), h.n(&db, SNAPSHOTS)), (10, 1));
+    assert_eq!((h.n(&db, FACTS), h.n(&db, SNAPSHOTS)), (11, 1));
 }
 
 #[test]
@@ -572,7 +599,7 @@ fn a_different_snapshot_under_an_imported_id_is_refused() {
         t.contains("[artifact]") && t.contains("refusing to overwrite"),
         "{t}"
     );
-    assert_eq!((h.n(&db, FACTS), h.n(&db, SNAPSHOTS)), (10, 1));
+    assert_eq!((h.n(&db, FACTS), h.n(&db, SNAPSHOTS)), (11, 1));
 }
 
 // --- Generation (Phase 3) -----------------------------------------------------
@@ -676,7 +703,7 @@ mod live {
         let out = h.generate(&repo, &db, &[]);
         assert!(out.status.success(), "{}", text(&out));
         assert!(
-            text(&out).contains("bundled Enola 0.5.3 generated a snapshot"),
+            text(&out).contains("bundled Enola 0.5.11 generated a snapshot"),
             "{}",
             text(&out)
         );

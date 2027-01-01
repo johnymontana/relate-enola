@@ -1,9 +1,9 @@
 {
-  "snapshot_id": "sha256:175d56ebd9c60d648ee400894e51c0d2c3beafd3f6c72c5646ee682f834f4eda",
+  "snapshot_id": "sha256:a7f65bc331ca1f18e976655a52db951ccd5116e87934619e00d1f8a880d58ae9",
   "format_version": 1,
-  "enola_version": "0.5.3",
-  "extractor_version": "v650",
-  "generated_at": "2026-11-19T19:45:30Z",
+  "enola_version": "0.5.11",
+  "extractor_version": "v996",
+  "generated_at": "2027-01-01T17:54:00Z",
   "duration": "",
   "repo_path": "",
   "extractors": [
@@ -36,21 +36,54 @@
     "packwerk",
     "final-inheritance"
   ],
+  "binders": [
+    "client-seam",
+    "grpc-client-fqn",
+    "stored-funcs",
+    "storage-clients",
+    "release-addresses",
+    "deployed-code",
+    "workflow-steps",
+    "vendored-specs",
+    "openapi-impl",
+    "generated-clients",
+    "generated-reach",
+    "ember-resolver",
+    "grpc-impl",
+    "http-handler",
+    "mixin-owner",
+    "inherited-calls",
+    "kmp-swift",
+    "jvm-foreign",
+    "uniffi",
+    "swift-c",
+    "swift-metal",
+    "framework-roots",
+    "module-edges",
+    "workload-source",
+    "stimulus-resolver",
+    "messaging-contract",
+    "warehouse-lineage",
+    "unmatched-routes",
+    "test-exercises",
+    "import-aliases"
+  ],
   "renderers": [
     "llm_context",
     "flows",
     "docs"
   ],
-  "config_hash": "sha256:0f67a3f7d2a43702071c35dbd9fd348b26e11b8d896fdbc0a9c2a3846c8471ba",
-  "ignore_glob_hash": "sha256:83dbf7e109a97f4fbe4c6255c5ea1648b57ede0e31e953295664e95171114a16",
+  "config_hash": "sha256:4c470947023b5150058c6933c42b7d8ba17462707a18d44bc910d2543a3eaa77",
+  "ignore_glob_hash": "sha256:32cdcadd254f4413289819fe1afcd8f82b3a54f8b89e021920532ae4a6778dc1",
   "output_hashes": {
     "docs.jsonl": "sha256:5c0109fa739abcb07c7f38d20fff6a634f9a4268304171315068969349f59f7a",
-    "facts.jsonl": "sha256:5e230ea16edc9f5e851b78d7e14af463ccd2bd4fc95b8bcba2922bade50a7696",
+    "facts.jsonl": "sha256:3e7b37becbbd035799fa846578455f580066f7ea0e08cc83478a4ad2d8af089c",
     "flows.json": "sha256:e4f2de81372461a3b6ffc4ec5ed3dac491468806ce1b626989c5ff8e6fa31ef6",
-    "insights.json": "sha256:cd0933a8d991bf749b8cf17af3bb21fcc93f47e94d3b3c1cf54e567035223d16",
-    "llm_context.md": "sha256:875386d5ee280780ca0b8ea2b45a8154bba576174ac8b6b1c64b7ca596223c55"
+    "insights.json": "sha256:817afb9bdc2f0dafe7dedad37bdf4c7fea17190952888f25e27afbf59443f5bf",
+    "llm_context.md": "sha256:6cb43efb4028cb5af8cc939309a45a564c5e75d10fc6464e0f58b6b49f7839d3",
+    "unparsed.jsonl": "sha256:cde7d2d285ad7b85c90bce6e498e228b2fa5985943920e703d05c4e192c2c116"
   },
-  "fact_count": 20,
+  "fact_count": 22,
   "insight_count": 5,
   "quality": {
     "files_seen": 5,
@@ -62,7 +95,13 @@
     "coverage": {
       "services_total": 2,
       "coverage_gaps": 0,
-      "unresolved_edges": 1
+      "unresolved_edges": 1,
+      "unresolved_reasons": [
+        {
+          "reason": "path_unknown",
+          "count": 1
+        }
+      ]
     }
   },
   "members": [

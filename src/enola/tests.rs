@@ -97,7 +97,7 @@ fn repository_mode_runs_a_private_config_with_no_cluster() {
             "the config lives in the private run dir"
         );
         write_fixture(
-            "orders-api-v0.5.3",
+            "orders-api-v0.5.11",
             &w.cache.repo_output(&w.root.join("svc")),
         );
         Ok(ok(summary(
@@ -155,7 +155,7 @@ fn cluster_mode_uses_a_stable_out_per_source() {
     let src = w.config("cluster.yaml");
     let l = fake(|plan, _| {
         let out = PathBuf::from(&plan.args[3]);
-        write_fixture("cross-repo-v0.5.3", &out);
+        write_fixture("cross-repo-v0.5.11", &out);
         Ok(ok(summary("complete", &out)))
     });
     let a = generate(&src, &w.cache, &l).unwrap();
@@ -196,7 +196,7 @@ fn a_single_repo_config_is_retried_without_out() {
         }
         _ => {
             assert!(!plan.args.iter().any(|a| a == "--out"));
-            write_fixture("orders-api-v0.5.3", &own);
+            write_fixture("orders-api-v0.5.11", &own);
             Ok(ok(summary("complete", &own)))
         }
     });
@@ -209,7 +209,7 @@ fn a_single_repo_config_is_retried_without_out() {
 fn a_failed_run_is_never_ingested_even_with_stale_artifacts() {
     let w = world();
     let src = w.repo("svc");
-    write_fixture("orders-api-v0.5.3", &w.cache.repo_output(&src.path));
+    write_fixture("orders-api-v0.5.11", &w.cache.repo_output(&src.path));
     let l = fake(|_, _| {
         Ok(Exit {
             code: Some(1),
@@ -240,7 +240,7 @@ fn unchanged_reuses_the_artifacts_in_place() {
     let w = world();
     let src = w.repo("svc");
     let out = w.cache.repo_output(&src.path);
-    write_fixture("orders-api-v0.5.3", &out);
+    write_fixture("orders-api-v0.5.11", &out);
     let l = fake(|_, _| Ok(ok(summary("unchanged", &out))));
     let g = generate(&src, &w.cache, &l).unwrap();
     assert!(g.unchanged);
@@ -417,4 +417,16 @@ fn failure_diagnostics_drop_progress_noise() {
     );
     // Only progress lines: fall back to the raw tail rather than nothing.
     assert!(generate::diagnostic("2026/11/19 14:18:52 [engine] a\n").contains("[engine] a"));
+}
+
+#[test]
+fn failure_diagnostics_drop_indented_progress_noise() {
+    // Enola 0.5.11 indents progress lines and leaves the error unindented.
+    let log = "  2027/01/01 10:57:27 [engine] extractor dart: not detected\n\
+               \x20 2027/01/01 10:57:27 [engine] timings: walk=14ms\n\n\
+               2027/01/01 10:57:27 snapshot generation failed for /x: no such file\n";
+    assert_eq!(
+        generate::diagnostic(log),
+        "snapshot generation failed for /x: no such file"
+    );
 }
