@@ -20,7 +20,7 @@ Enola ships inside the extension, so runs work offline and there is nothing else
 ## Quick start
 
 ```sh
-relate extension install enola-to-graph --github johnymontana/relate-enola@v0.2.0
+relate extension install enola-to-graph --github johnymontana/relate-enola@v0.3.0
 
 relate run enola-to-graph . -d ../architecture.rl               # one repository
 relate run enola-to-graph ./cluster.yaml -d ./architecture.rl   # or several, linked
@@ -76,16 +76,15 @@ different sources never share nodes, even when their contents are identical.
 
 | | Enola bundled | Relate |
 | --- | --- | --- |
-| `main` (unreleased, projection `v3`) | 0.5.11 | 1.1.0 or newer; tested on 1.1.0 and 1.7.0 |
-| **v0.2.0** (latest release) | 0.5.11 | 1.1.0 or newer; tested on 1.1.0 and 1.7.0 |
+| **v0.3.0** (latest release) | 0.5.11 | 1.1.0 or newer; tested on 1.1.0 and 1.7.0 |
+| **v0.2.0** | 0.5.11 | 1.1.0 or newer; tested on 1.1.0 and 1.7.0 |
 | **v0.1.0** | 0.5.3 | 1.1.0 or newer |
 
 macOS or Linux, x86_64 or arm64. On Linux, Relate sets the glibc floor: 2.34 for Relate 1.7, 2.39 for Relate 1.1.
 
-v0.2.0 writes projection `v2`, which adds `ENOLA_REQUESTS`, the origin of outside references and package versions. The first run over a graph written by v0.1.0
-imports the source again and replaces the old snapshot (`--keep-snapshots` keeps both).
-
-Projection `v3`, on `main`, gives each route handler its own HTTP `methods`.
+v0.3.0 writes projection `v3`, which gives each route handler its own HTTP `methods`. v0.2.0 wrote `v2`, which added
+`ENOLA_REQUESTS`, the origin of outside references and package versions. The first run over a graph written by an older
+release imports the source again and replaces the old snapshot (`--keep-snapshots` keeps both).
 
 ## Explore and use the graph
 

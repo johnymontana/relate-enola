@@ -451,7 +451,7 @@ Original Phase 4 scope:
 
 ## Maintenance log
 
-### 2027-01-01: HTTP methods per handler (unreleased)
+### 2027-01-01: HTTP methods per handler (v0.3.0)
 
 - **Bug**: Enola's route id ignores the method, so `GET /me` and `DELETE /me` are records of one fact. The projection
   merged them and withheld `method`, so nothing said which handler served which (58 of mealie's 283 route ids).
