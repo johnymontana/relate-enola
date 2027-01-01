@@ -9,6 +9,9 @@
 //! - Relations with a `target_id` connect two facts; relations without one
 //!   point at a shared [`RefRow`] for their target name (D19), never resolved
 //!   by name matching.
+//! - An unresolved relation keeps the origin Enola states for its target
+//!   (`stdlib`, `external`, `framework`). A ref has one only when every relation
+//!   that states an origin for it agrees; no stated origin means unknown.
 //! - `matched_routes` and `caller_id` props become route-match and caller edges.
 
 use crate::snapshot::{ArtifactError, Record};
@@ -29,9 +32,18 @@ pub const PROMOTED_PROPS: &[&str] = &[
     "unmatched_reason",
     "matched_by_clients",
     "body_hash",
+    // Declared packages (`type: package`).
+    "ecosystem",
+    "package_name",
+    "constraint",
+    "resolved_version",
+    "pinned",
+    "dev",
+    "manifest",
+    "unresolved_lock",
 ];
 
-/// Relationship types: Enola's 14 relation kinds plus a fallback.
+/// Relationship types: Enola's 15 relation kinds plus a fallback.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RelType {
     Declares,
@@ -48,12 +60,15 @@ pub enum RelType {
     Subscribes,
     Exercises,
     Names,
+    /// A client route to another repository's server route (Enola 0.5.10+). The
+    /// same pairs as `ENOLA_MATCHES_ROUTE`, which also carries the confidence.
+    Requests,
     /// Any kind this projection version does not know; the edge keeps `kind`.
     Relation,
 }
 
 impl RelType {
-    pub const ALL: [RelType; 15] = [
+    pub const ALL: [RelType; 16] = [
         Self::Declares,
         Self::Imports,
         Self::Calls,
@@ -68,6 +83,7 @@ impl RelType {
         Self::Subscribes,
         Self::Exercises,
         Self::Names,
+        Self::Requests,
         Self::Relation,
     ];
 
@@ -87,6 +103,7 @@ impl RelType {
             "subscribes" => Self::Subscribes,
             "exercises" => Self::Exercises,
             "names" => Self::Names,
+            "requests" => Self::Requests,
             _ => Self::Relation,
         }
     }
@@ -108,6 +125,7 @@ impl RelType {
             Self::Subscribes => "ENOLA_SUBSCRIBES",
             Self::Exercises => "ENOLA_EXERCISES",
             Self::Names => "ENOLA_NAMES",
+            Self::Requests => "ENOLA_REQUESTS",
             Self::Relation => "ENOLA_RELATION",
         }
     }
@@ -161,6 +179,12 @@ pub struct FactRow {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct RefRow {
     pub target: String,
+    /// Where the target lives, when the relations that say so agree.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// Every distinct origin stated, sorted; set only when they disagree.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub origins: Vec<String>,
 }
 
 /// One relationship. `dst` is a fact id (`Target::Fact`) or a ref target
@@ -171,6 +195,10 @@ pub struct EdgeRow {
     pub dst: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// The origin this source's relation states for a ref target. Set only
+    /// for [`Target::Ref`], and only when its records agree.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 /// All edges of one type to one kind of endpoint: one static Cypher template.
@@ -213,6 +241,8 @@ pub struct Stats {
     pub multi_record_facts: u64,
     pub conflicting_facts: u64,
     pub refs: u64,
+    /// Refs by origin; a ref without a single stated origin is `unknown`.
+    pub refs_by_origin: BTreeMap<String, u64>,
     pub resolved_relations: u64,
     pub ref_relations: u64,
     pub route_matches: u64,
@@ -304,7 +334,13 @@ fn fact_row(id: &str, rs: &[&Record]) -> FactRow {
         let Some(Some(v)) = values.next() else {
             continue;
         };
-        let scalar = matches!(v, Value::String(_) | Value::Bool(_) | Value::Number(_));
+        // Enola writes "" for a value it could not find (an unread lockfile's
+        // `resolved_version`); leave it out, so `IS NULL` finds it.
+        let scalar = match v {
+            Value::String(s) => !s.is_empty(),
+            Value::Bool(_) | Value::Number(_) => true,
+            _ => false,
+        };
         if scalar && values.all(|o| o == Some(v)) {
             promoted.insert((*key).to_string(), v.clone());
         }
@@ -331,6 +367,17 @@ fn fact_row(id: &str, rs: &[&Record]) -> FactRow {
         raw_records,
         conflicts,
         promoted,
+    }
+}
+
+/// A deduplicated relation: type, fallback kind, source id, target.
+type EdgeKey<'a> = (RelType, Option<&'a str>, &'a str, &'a str);
+
+/// The only member of `set`, if it has exactly one.
+fn single(set: &BTreeSet<&str>) -> Option<String> {
+    match set.len() {
+        1 => set.first().map(|s| s.to_string()),
+        _ => None,
     }
 }
 
@@ -367,9 +414,10 @@ pub fn project(records: &[Record]) -> Result<Projection, ArtifactError> {
 
     // Relations, deduplicated. The kind is part of the key only for the
     // fallback type, where it distinguishes edges of one Relate type.
-    let mut resolved: BTreeSet<(RelType, Option<&str>, &str, &str)> = BTreeSet::new();
-    let mut unresolved: BTreeSet<(RelType, Option<&str>, &str, &str)> = BTreeSet::new();
-    let mut ref_targets: BTreeSet<&str> = BTreeSet::new();
+    let mut resolved: BTreeSet<EdgeKey> = BTreeSet::new();
+    let mut unresolved: BTreeSet<EdgeKey> = BTreeSet::new();
+    let mut ref_targets: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    let mut edge_origins: BTreeMap<EdgeKey, BTreeSet<&str>> = BTreeMap::new();
     let mut matches: BTreeMap<(&str, &str), BTreeSet<&str>> = BTreeMap::new();
     let mut callers: BTreeSet<(&str, &str)> = BTreeSet::new();
 
@@ -390,8 +438,13 @@ pub fn project(records: &[Record]) -> Result<Projection, ArtifactError> {
                     resolved.insert((t, kind, src, tid.as_str()));
                 }
                 None => {
-                    ref_targets.insert(rel.target.as_str());
-                    unresolved.insert((t, kind, src, rel.target.as_str()));
+                    let key = (t, kind, src, rel.target.as_str());
+                    let origins = ref_targets.entry(rel.target.as_str()).or_default();
+                    if let Some(origin) = rel.target_origin.as_deref() {
+                        origins.insert(origin);
+                        edge_origins.entry(key).or_default().insert(origin);
+                    }
+                    unresolved.insert(key);
                 }
             }
         }
@@ -420,7 +473,7 @@ pub fn project(records: &[Record]) -> Result<Projection, ArtifactError> {
 
     let mut groups: BTreeMap<(RelType, Target), Vec<EdgeRow>> = BTreeMap::new();
     for (set, target) in [(&resolved, Target::Fact), (&unresolved, Target::Ref)] {
-        for (t, kind, src, dst) in set {
+        for key @ (t, kind, src, dst) in set {
             let count = stats
                 .relations_by_type
                 .entry(t.as_str().to_string())
@@ -433,12 +486,20 @@ pub fn project(records: &[Record]) -> Result<Projection, ArtifactError> {
                 src: (*src).to_string(),
                 dst: (*dst).to_string(),
                 kind: kind.map(String::from),
+                origin: match target {
+                    Target::Fact => None,
+                    Target::Ref => edge_origins.get(key).and_then(single),
+                },
             });
         }
     }
     stats.resolved_relations = resolved.len() as u64;
     stats.ref_relations = unresolved.len() as u64;
     stats.refs = ref_targets.len() as u64;
+    for origins in ref_targets.values() {
+        let origin = single(origins).unwrap_or_else(|| "unknown".into());
+        *stats.refs_by_origin.entry(origin).or_default() += 1;
+    }
     stats.route_matches = matches.len() as u64;
     stats.callers = callers.len() as u64;
 
@@ -446,8 +507,14 @@ pub fn project(records: &[Record]) -> Result<Projection, ArtifactError> {
         facts,
         refs: ref_targets
             .into_iter()
-            .map(|t| RefRow {
+            .map(|(t, origins)| RefRow {
                 target: t.to_string(),
+                origin: single(&origins),
+                origins: if origins.len() > 1 {
+                    origins.into_iter().map(String::from).collect()
+                } else {
+                    Vec::new()
+                },
             })
             .collect(),
         edges: groups

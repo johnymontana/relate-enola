@@ -20,8 +20,8 @@ what=${2:?usage: smoke.sh --from <dir> | --github <owner/repo@tag>}
 relate=${RELATE_BIN:?set RELATE_BIN}
 root=$(cd "$(dirname "$0")/.." && pwd)
 offline=${SMOKE_OFFLINE:-}
-CROSS_ID=sha256:175d56ebd9c60d648ee400894e51c0d2c3beafd3f6c72c5646ee682f834f4eda
-ORDERS_ID=sha256:9c303fee5dc65c47bdda3403009d9d6979c1c945b7718ed78ecb0d64a52dae8b
+CROSS_ID=sha256:a7f65bc331ca1f18e976655a52db951ccd5116e87934619e00d1f8a880d58ae9
+ORDERS_ID=sha256:491c7991bf424c30b86262487116355a22f8fb85e847b091510ef58c1e76fc42
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/enola-smoke.XXXXXX")
 mkdir -p "$work/home" "$work/cfg" "$work/src"
@@ -84,7 +84,7 @@ out=$(R run enola-to-graph "$work/src/cross-repo/cluster.yaml" -d "$work/cluster
 [ "$(latest_ids "$work/cluster.rl")" = "$CROSS_ID " ] || fail "cluster snapshot id: $(latest_ids "$work/cluster.rl")"
 
 step "--snapshot import of the golden fixture"
-out=$(R run enola-to-graph "$root/tests/fixtures/cross-repo-v0.5.3" --snapshot -d "$work/golden.rl" 2>&1) || fail "--snapshot: $out"
+out=$(R run enola-to-graph "$root/tests/fixtures/cross-repo-v0.5.11" --snapshot -d "$work/golden.rl" 2>&1) || fail "--snapshot: $out"
 [ "$(latest_ids "$work/golden.rl")" = "$CROSS_ID " ] || fail "golden snapshot id"
 calls=$(R query "MATCH (c:EnolaFact)-[m:ENOLA_MATCHES_ROUTE]->(:EnolaFact)-[:ENOLA_HANDLED_BY]->(h:EnolaFact) RETURN h.name AS handler, m.confidence AS confidence ORDER BY handler" --database "$work/golden.rl" --mode jsonl)
 echo "$calls" | grep -q '"confidence":"probable","handler":"example.com/api.getOrder"\|"handler":"example.com/api.getOrder","confidence":"probable"' ||

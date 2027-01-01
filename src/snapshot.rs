@@ -1,6 +1,6 @@
 //! Reading and validating an Enola snapshot directory.
 //!
-//! The contract (Enola `docs/INTEGRATING.md`, v0.5.3): read `receipt.json`
+//! The contract (Enola `docs/INTEGRATING.md`, v0.5.11): read `receipt.json`
 //! first, reject an unsupported `format_version`, then check every file read
 //! against `output_hashes`. The facts are hashed and parsed from the *same*
 //! bytes, so a concurrent Enola publish can never mix two generations.
@@ -57,6 +57,10 @@ pub struct Relation {
     pub target: String,
     #[serde(default)]
     pub target_id: Option<String>,
+    /// `stdlib`, `external` or `framework`, when the writer can tell that the
+    /// target is outside the repository. Absent means it cannot tell.
+    #[serde(default)]
+    pub target_origin: Option<String>,
 }
 
 /// One `facts.jsonl` record.
@@ -288,7 +292,7 @@ mod tests {
         serde_json::from_value(json!({
             "snapshot_id": format!("sha256:{}", "a".repeat(64)),
             "format_version": 1,
-            "enola_version": "0.5.3",
+            "enola_version": "0.5.11",
             "output_hashes": {"facts.jsonl": hex::sha256_tagged(facts)},
             "fact_count": count,
         }))
@@ -303,16 +307,16 @@ mod tests {
 
     #[test]
     fn reads_the_cross_repo_golden() {
-        let s = read_dir(&fixture("cross-repo-v0.5.3")).unwrap();
+        let s = read_dir(&fixture("cross-repo-v0.5.11")).unwrap();
         assert_eq!(
             s.receipt.snapshot_id,
-            "sha256:175d56ebd9c60d648ee400894e51c0d2c3beafd3f6c72c5646ee682f834f4eda"
+            "sha256:a7f65bc331ca1f18e976655a52db951ccd5116e87934619e00d1f8a880d58ae9"
         );
-        assert_eq!(s.receipt.enola_version, "0.5.3");
-        assert_eq!(s.records.len(), 20);
+        assert_eq!(s.receipt.enola_version, "0.5.11");
+        assert_eq!(s.records.len(), 22);
         assert_eq!(
             s.facts_digest,
-            "sha256:5e230ea16edc9f5e851b78d7e14af463ccd2bd4fc95b8bcba2922bade50a7696"
+            "sha256:3e7b37becbbd035799fa846578455f580066f7ea0e08cc83478a4ad2d8af089c"
         );
         assert_eq!(s.receipt.members.as_ref().map(Vec::len), Some(2));
         assert_eq!(
@@ -323,8 +327,8 @@ mod tests {
 
     #[test]
     fn reads_the_single_repo_golden() {
-        let s = read_dir(&fixture("orders-api-v0.5.3")).unwrap();
-        assert_eq!(s.records.len(), 10);
+        let s = read_dir(&fixture("orders-api-v0.5.11")).unwrap();
+        assert_eq!(s.records.len(), 11);
         assert!(s
             .records
             .iter()

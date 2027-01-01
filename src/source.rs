@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 /// Version of the graph projection. Part of every snapshot key, so a future
 /// projection change never collides with graphs written by this one.
-pub const PROJECTION_VERSION: &str = "v1";
+pub const PROJECTION_VERSION: &str = "v2";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceKind {
@@ -124,7 +124,7 @@ fn validate_name(name: &str) -> Result<Option<String>, InputError> {
     Ok(Some(name.to_string()))
 }
 
-/// `v1/<first 16 hex of sha256(source_key)>/<snapshot_id>`.
+/// `v2/<first 16 hex of sha256(source_key)>/<snapshot_id>`.
 pub fn snapshot_key(source_key: &str, snapshot_id: &str) -> String {
     let digest = hex::sha256_hex(source_key.as_bytes());
     format!("{PROJECTION_VERSION}/{}/{snapshot_id}", &digest[..16])
@@ -206,7 +206,7 @@ mod tests {
         let a = snapshot_key("path:/a", id);
         let b = snapshot_key("path:/b", id);
         assert_ne!(a, b);
-        assert!(a.starts_with("v1/") && a.ends_with(id));
+        assert!(a.starts_with("v2/") && a.ends_with(id));
         assert_eq!(a.split('/').nth(1).unwrap().len(), 16);
         assert_eq!(a, snapshot_key("path:/a", id), "deterministic");
     }

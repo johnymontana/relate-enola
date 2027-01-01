@@ -1,8 +1,10 @@
 # enola-to-graph: implementation plan
 
-Status: rev 8 (2026-11-19). **Phase 0 complete (GO)**: findings in
+Status: rev 9 (2027-01-01). **Phase 0 complete (GO)**: findings in
 [`notes/enola-contract.md`](notes/enola-contract.md); revisions R1–R9 folded in.
 **All phases complete. v0.1.0 shipped** (public, immutable release): results recorded under each phase.
+Changes since then are in the [maintenance log](#maintenance-log); the phase records below are historical and name
+the versions current at the time.
 
 Repository: `github.com/johnymontana/relate-enola` (this directory). Not part of
 `relatedb/relate`. That repo's ADR, docs and release rules do not apply here.
@@ -38,7 +40,7 @@ reference, not a dependency.
 | D5 | Source identity | Canonicalized absolute path of the repo dir or cluster config; `--source-name NAME` overrides |
 | D6 | Raw record retention | `raw_records` JSON only for fact ids with more than one record or conflicting records (0.5% of ids at scale, all conflicting). `props_json` on every fact (R4) |
 | D7 | Checkout side effects | Directory mode: private config sets `output.root` to the cache, so nothing is written into the checkout. Cluster mode: Enola writes each member's `.enola/extractor_cache.json` unless the user's config sets `output.root`; the README says so |
-| D8 | Relationship types | One static Cypher template per type in a closed set (14 Enola relation kinds + derived types); no dynamic type names |
+| D8 | Relationship types | One static Cypher template per type in a closed set (15 Enola relation kinds + derived types); no dynamic type names |
 | D9 | Bundled binary location | Content-addressed per-user cache dir, never `/tmp` |
 | D10 | Distribution | Standalone repo `johnymontana/relate-enola`; install via the `--github` pin tier |
 | D11 | Host wire client | Our own small MCP client implementing the spec's Transport contract (the spike in `notes/spike/` is the seed) |
@@ -131,7 +133,7 @@ cached binary maps to "missing glibc loader (Alpine: `apk add gcompat`); use --s
 Identity:
 
 - `source_key` = `path:<canonical absolute path>` or `name:<source-name>`.
-- `snapshot_key` = `v1/<first 16 hex chars of sha256(source_key)>/<snapshot_id>`.
+- `snapshot_key` = `v2/<first 16 hex chars of sha256(source_key)>/<snapshot_id>`.
   Scoping by source is required: Phase 0 showed identical sources at different paths produce the same Enola `snapshot_id`.
 
 | Element | Identity | Data |
@@ -139,9 +141,9 @@ Identity:
 | `:EnolaSource` | unique `source_key` | `source_kind` (repo, cluster, snapshot), display path, `--source-name` if any |
 | `:EnolaSnapshot` | unique `snapshot_key` | `source_key`, `snapshot_id`, `projection_version`, `enola_version`, `extractor_version`, facts digest, `raw_count`, `distinct_count`, `coverage_json` (`quality`), `provenance_json` (`git` or `members[]`), `imported_at` (excluded from comparisons). **Its existence is the completion marker.** |
 | `(:EnolaSource)-[:ENOLA_LATEST]->(:EnolaSnapshot)` | one per source | Moved in the same statement that creates the marker |
-| `:EnolaFact` | unique `fact_key` = `<snapshot_key>/<enola_id>` (also stored: `snapshot_key`, `enola_id`) | `source_key`, `kind`, `repo`, `name`, `repo_file` (`file` with exactly one `<repo>/` prefix removed when `repo_prefixed`; module `.` kept), `line`, `end_line`, `record_count`, `props_json` (always; deterministic). Promoted contract props when all records agree: `symbol_kind`, `module_role`, route `method`, `role`, `type`, `source`, `framework`, `unmatched_by_server`, `unmatched_reason`, `matched_by_clients`, `body_hash`. `raw_records` only when `record_count > 1` or records conflict (D6) |
-| `:EnolaRef` (D19) | unique `ref_key` = `<snapshot_key>/<target>` | `source_key`, `target` (the exported name spelling). Never resolved by name matching |
-| Relations | deduplicated on `(source id, kind, target_id \| target)` | Static types: `ENOLA_DECLARES`, `ENOLA_IMPORTS`, `ENOLA_CALLS`, `ENOLA_IMPLEMENTS`, `ENOLA_DEPENDS_ON`, `ENOLA_INSTANTIATES`, `ENOLA_INJECTS`, `ENOLA_HAS_METHOD`, `ENOLA_HANDLED_BY`, `ENOLA_IMPLEMENTED_BY`, `ENOLA_PUBLISHES`, `ENOLA_SUBSCRIBES`, `ENOLA_EXERCISES`, `ENOLA_NAMES`; unknown kinds become `ENOLA_RELATION {kind}`. With `target_id`: to the `:EnolaFact` (`resolved: true`). Without: to the `:EnolaRef` (`resolved: false`). A `target_id` with no fact in the snapshot is an artifact error (none seen in Phase 0) |
+| `:EnolaFact` | unique `fact_key` = `<snapshot_key>/<enola_id>` (also stored: `snapshot_key`, `enola_id`) | `source_key`, `kind`, `repo`, `name`, `repo_file` (`file` with exactly one `<repo>/` prefix removed when `repo_prefixed`; module `.` kept), `line`, `end_line`, `record_count`, `props_json` (always; deterministic). Promoted contract props when all records agree: `symbol_kind`, `module_role`, route `method`, `role`, `type`, `source`, `framework`, `unmatched_by_server`, `unmatched_reason`, `matched_by_clients`, `body_hash`, and a package's `ecosystem`, `package_name`, `constraint`, `resolved_version`, `pinned`, `dev`, `manifest`, `unresolved_lock` (empty strings are not promoted). `raw_records` only when `record_count > 1` or records conflict (D6) |
+| `:EnolaRef` (D19) | unique `ref_key` = `<snapshot_key>/<target>` | `source_key`, `target` (the exported name spelling), `origin` when the relations that state one agree, else `origins`. Never resolved by name matching |
+| Relations | deduplicated on `(source id, kind, target_id \| target)` | Static types: `ENOLA_DECLARES`, `ENOLA_IMPORTS`, `ENOLA_CALLS`, `ENOLA_IMPLEMENTS`, `ENOLA_DEPENDS_ON`, `ENOLA_INSTANTIATES`, `ENOLA_INJECTS`, `ENOLA_HAS_METHOD`, `ENOLA_HANDLED_BY`, `ENOLA_IMPLEMENTED_BY`, `ENOLA_PUBLISHES`, `ENOLA_SUBSCRIBES`, `ENOLA_EXERCISES`, `ENOLA_NAMES`, `ENOLA_REQUESTS`; unknown kinds become `ENOLA_RELATION {kind}`. With `target_id`: to the `:EnolaFact` (`resolved: true`). Without: to the `:EnolaRef` (`resolved: false`, and `origin` if stated). A `target_id` with no fact in the snapshot is an artifact error (none seen in Phase 0) |
 | `ENOLA_MATCHES_ROUTE` | client route → server route by `matched_routes[].id` | `confidence` (`verified` \| `probable`); `confidences` list if records disagree. An entry without an `id` is kept in `props_json` only |
 | `ENOLA_CALLER` | client route → symbol by `props.caller_id` | Absent where the extractor writes no caller (e.g. Go) |
 
@@ -447,6 +449,26 @@ Original Phase 4 scope:
 - Release notes: embedded Enola version, minimum Relate version, quarantine workaround for manual downloads.
 - Tag `v0.1.0`.
 
+## Maintenance log
+
+### 2027-01-01: Enola 0.5.11, Relate 1.7.0 (unreleased)
+
+- **Enola 0.5.3 → 0.5.11** (D17 flow). What changed for us:
+  - A new relation kind, `requests`, gets its own type, `ENOLA_REQUESTS`. The projection is now `v2`.
+  - Enola indents its progress lines, which had let them back into our failure message; the filter handles both forms.
+  - The goldens gain `extraction` facts, and an import of a declared package now resolves to that package's fact.
+- **Relate 1.7.0** needs no code change. The minimum stays 1.1.0 (D16).
+- **Verified on macOS arm64**: 79 unit tests; 14 default and 17 bundled integration tests on each of Relate 1.1.0 and
+  1.7.0; the smoke test on both; golden drift; and a graph written by the released v0.1.0, which the new build replaces, or
+  keeps with `--keep-snapshots`. The other platforms run in CI.
+- **Origins and packages** (also `v2`): `target_origin` is stored as `origin` on the edge, and on the `:EnolaRef` when the
+  relations that state one agree. Package props are promoted, so versions can be queried.
+  `docs/dependency-analysis.md` has queries tested on four open-source projects, and the limits found there.
+- **Next candidates from Enola**: `unparsed.jsonl` first, since it names the files the graph is missing, then
+  `flows.json` (entry points, for reachability). `insights.json` is mostly heuristic and capped, and `docs.jsonl` and
+  `signatures.jsonl` serve search, not analysis, so they wait.
+- **Not done**: the scale figures were not measured again.
+
 ## Starter queries
 
 Literal Cypher (`report_output` starters take no parameters):
@@ -477,9 +499,20 @@ LIMIT 50
 // Most-called targets outside the snapshot (external APIs, stdlib)
 MATCH (:EnolaSource)-[:ENOLA_LATEST]->(s:EnolaSnapshot)
 MATCH (f:EnolaFact {snapshot_key: s.snapshot_key})-[:ENOLA_CALLS]->(r:EnolaRef)
-RETURN r.target AS target, count(DISTINCT f) AS callers
+RETURN r.target AS target, r.origin AS origin, count(DISTINCT f) AS callers
 ORDER BY callers DESC, target
 LIMIT 25
+```
+
+```cypher
+// Declared packages, their versions, and how many files import them
+MATCH (:EnolaSource)-[:ENOLA_LATEST]->(s:EnolaSnapshot)
+MATCH (p:EnolaFact {snapshot_key: s.snapshot_key, kind: 'dependency', type: 'package'})
+OPTIONAL MATCH (i:EnolaFact)-[:ENOLA_IMPORTS]->(p)
+RETURN p.repo, p.name AS package, p.resolved_version AS version, p.constraint AS constraint, p.dev AS dev,
+       count(DISTINCT i.repo_file) AS importing_files
+ORDER BY importing_files DESC, package
+LIMIT 50
 ```
 
 ## Risks and open items

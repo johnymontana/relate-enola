@@ -27,9 +27,11 @@ pub const OUT_REFUSAL: &str = "--out: names a cluster's directory";
 /// Lines of Enola's stderr quoted in a failure.
 pub const TAIL_LINES: usize = 15;
 
-/// `YYYY/MM/DD HH:MM:SS ` — the timestamp Go's log package prefixes.
+/// `YYYY/MM/DD HH:MM:SS ` — the timestamp Go's log package prefixes. Enola
+/// 0.5.11 indents its progress lines, so leading blanks are allowed before it.
 fn strip_timestamp(line: &str) -> &str {
-    let b = line.as_bytes();
+    let trimmed = line.trim_start();
+    let b = trimmed.as_bytes();
     let shape = b.len() > 20
         && b[4] == b'/'
         && b[7] == b'/'
@@ -41,7 +43,7 @@ fn strip_timestamp(line: &str) -> &str {
             .iter()
             .all(|&i| b[i].is_ascii_digit());
     if shape {
-        &line[20..]
+        &trimmed[20..]
     } else {
         line
     }

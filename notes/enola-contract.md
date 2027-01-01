@@ -150,3 +150,28 @@ in Phase 4.
   is an untagged line (`snapshot generation failed for …`), so diagnostics drop tagged lines.
 - A single-repo **config file** given `--out` fails with exit 1 and `--out: names a cluster's directory`. The extension
   retries without `--out` and reads `Output:`.
+
+## Enola 0.5.11 (2027-01-01)
+
+Observed with the pinned v0.5.11 binaries (tag commit `306f01c1`, `extractor_version` `v996`), against the
+v0.5.3 findings above. `format_version` is still 1.
+
+- **Relation kinds: 15.** New: `requests`, from a client route to the server route it matched in another repository,
+  always with a `target_id`. In the fixture it gives the same pairs as `matched_routes`, which also has the confidence.
+- **Relations may carry `target_origin`** (`stdlib`, `external`, `framework`) when they have no `target_id`, and
+  `target_file`. `target_origin` is stored as `origin`. `target_file` is not: in six snapshots no relation without a
+  `target_id` had one, so it would add nothing.
+- **`target_origin` is not always right or present.** paperless-ngx's own `src/app/…` TypeScript imports and Node
+  built-ins (`node:fs`) are `external`. Python and Rust calls almost never have one; Go calls and imports do.
+- **Package facts** (`type: package`) carry `constraint`, `resolved_version`, `pinned`, `dev`, `manifest`.
+  `resolved_version` is `""`, not absent, when unknown; we don't promote an empty string. `uv.lock` versions are read,
+  though the docs table doesn't list it.
+- **Imports of a declared package resolve** to its `pkg:` dependency fact (`github.com/gorilla/mux` in the fixture).
+- **New fact kind `extraction`** (`manifests:files`), whose `file` is the repository label, not a path inside it.
+- **New route prop `unjudged_by_clients`**, kept in `props_json`.
+- **Receipt:** adds `binders` and `quality.coverage.unresolved_reasons`; `output_hashes` adds `unparsed.jsonl`.
+- **Progress lines on stderr are indented by two spaces.** The error line is not.
+- **Unchanged, re-checked:** directory mode leaves the checkout and `~/.enola` untouched; cluster members still get
+  `.enola/extractor_cache.json`; `--out` is still refused for a single-repository config; failures exit 1.
+- Files that git ignores are no longer indexed *(docs)*.
+- **Relate 1.7.0** runs on glibc 2.34 *(its release notes)*; 1.1.0 needed 2.39.

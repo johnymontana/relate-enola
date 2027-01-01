@@ -53,7 +53,8 @@ pub const WRITE_FACTS: &str = "UNWIND $rows AS row \
 
 pub const WRITE_REFS: &str = "UNWIND $rows AS row \
      MERGE (r:EnolaRef {ref_key: $snapshot_key + '/' + row.target}) \
-     SET r.snapshot_key = $snapshot_key, r.source_key = $source_key, r.target = row.target";
+     SET r.snapshot_key = $snapshot_key, r.source_key = $source_key, r.target = row.target, \
+         r.origin = row.origin, r.origins = row.origins";
 
 const MATCH_SRC: &str = "MATCH (a:EnolaFact {fact_key: $snapshot_key + '/' + row.src})";
 const MATCH_DST_FACT: &str = "MATCH (b:EnolaFact {fact_key: $snapshot_key + '/' + row.dst})";
@@ -61,17 +62,15 @@ const MATCH_DST_REF: &str = "MATCH (b:EnolaRef {ref_key: $snapshot_key + '/' + r
 
 /// The statement for one edge group.
 pub fn edge_statement(t: RelType, target: Target) -> String {
-    let (dst, resolved) = match target {
-        Target::Fact => (MATCH_DST_FACT, "true"),
-        Target::Ref => (MATCH_DST_REF, "false"),
+    let (dst, set) = match target {
+        Target::Fact => (MATCH_DST_FACT, "r.resolved = true"),
+        Target::Ref => (MATCH_DST_REF, "r.resolved = false, r.origin = row.origin"),
     };
     let rel = match t {
         RelType::Relation => format!("[r:{} {{kind: row.kind}}]", t.as_str()),
         _ => format!("[r:{}]", t.as_str()),
     };
-    format!(
-        "UNWIND $rows AS row {MATCH_SRC} {dst} MERGE (a)-{rel}->(b) SET r.resolved = {resolved}"
-    )
+    format!("UNWIND $rows AS row {MATCH_SRC} {dst} MERGE (a)-{rel}->(b) SET {set}")
 }
 
 pub const WRITE_ROUTE_MATCHES: &str = "UNWIND $rows AS row \
@@ -432,7 +431,13 @@ pub fn starters() -> Vec<String> {
             .into(),
         "MATCH (:EnolaSource)-[:ENOLA_LATEST]->(s:EnolaSnapshot) \
          MATCH (f:EnolaFact {snapshot_key: s.snapshot_key})-[:ENOLA_CALLS]->(r:EnolaRef) \
-         RETURN r.target AS target, count(DISTINCT f) AS callers ORDER BY callers DESC, target LIMIT 25"
+         RETURN r.target AS target, r.origin AS origin, count(DISTINCT f) AS callers ORDER BY callers DESC, target LIMIT 25"
+            .into(),
+        "MATCH (:EnolaSource)-[:ENOLA_LATEST]->(s:EnolaSnapshot) \
+         MATCH (p:EnolaFact {snapshot_key: s.snapshot_key, kind: 'dependency', type: 'package'}) \
+         OPTIONAL MATCH (i:EnolaFact)-[:ENOLA_IMPORTS]->(p) \
+         RETURN p.repo, p.name AS package, p.resolved_version AS version, p.constraint AS constraint, p.dev AS dev, \
+         count(DISTINCT i.repo_file) AS importing_files ORDER BY importing_files DESC, package LIMIT 50"
             .into(),
     ]
 }
@@ -451,11 +456,11 @@ mod tests {
                 match target {
                     Target::Fact => assert!(
                         s.contains("EnolaFact {fact_key: $snapshot_key + '/' + row.dst}")
-                            && s.ends_with("= true")
+                            && s.ends_with("r.resolved = true")
                     ),
                     Target::Ref => assert!(
                         s.contains("EnolaRef {ref_key: $snapshot_key + '/' + row.dst}")
-                            && s.ends_with("= false")
+                            && s.ends_with("r.resolved = false, r.origin = row.origin")
                     ),
                 }
                 assert_eq!(s.contains("kind: row.kind"), t == RelType::Relation, "{s}");
@@ -474,7 +479,7 @@ mod tests {
             MARK,
             COUNT_EDGES,
         ] {
-            assert!(!s.contains("v1/"), "{s}");
+            assert!(!s.contains("v2/"), "{s}");
             assert!(s.contains("$snapshot_key"), "{s}");
         }
     }

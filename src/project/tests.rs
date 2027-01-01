@@ -60,7 +60,7 @@ const FETCH_ORDER: &str = "1cec1362aa13755762a4f1fc3d4cdce6";
 
 #[test]
 fn cross_repo_golden_tuple() {
-    let p = golden("cross-repo-v0.5.3");
+    let p = golden("cross-repo-v0.5.11");
     // client route -> server route, by matched_routes id, with Enola's confidence
     let m = p.route_matches.iter().find(|m| m.src == CLIENT).unwrap();
     assert_eq!(
@@ -123,8 +123,26 @@ fn cross_repo_golden_tuple() {
 }
 
 #[test]
+fn cross_repo_requests_agree_with_route_matches() {
+    let p = golden("cross-repo-v0.5.11");
+    let mut requests: Vec<_> = group(&p, RelType::Requests, Target::Fact)
+        .iter()
+        .map(|e| (e.src.as_str(), e.dst.as_str()))
+        .collect();
+    requests.sort();
+    let mut matches: Vec<_> = p
+        .route_matches
+        .iter()
+        .map(|m| (m.src.as_str(), m.dst.as_str()))
+        .collect();
+    matches.sort();
+    assert_eq!(requests, matches);
+    assert_eq!(requests, [(CLIENT_LIST, SERVER_LIST), (CLIENT, SERVER)]);
+}
+
+#[test]
 fn cross_repo_unmatched_call_is_a_route_prop() {
-    let p = golden("cross-repo-v0.5.3");
+    let p = golden("cross-repo-v0.5.11");
     let u = fact(&p, UNMATCHED);
     assert_eq!(u.name, "/api/v2/{}/orders");
     assert_eq!(u.promoted["unmatched_by_server"], true);
@@ -135,7 +153,7 @@ fn cross_repo_unmatched_call_is_a_route_prop() {
 
 #[test]
 fn cross_repo_counts() {
-    let p = golden("cross-repo-v0.5.3");
+    let p = golden("cross-repo-v0.5.11");
     let s = &p.stats;
     assert_eq!(
         (
@@ -144,9 +162,9 @@ fn cross_repo_counts() {
             s.multi_record_facts,
             s.conflicting_facts
         ),
-        (20, 20, 0, 0)
+        (22, 22, 0, 0)
     );
-    assert_eq!((s.resolved_relations, s.ref_relations, s.refs), (17, 10, 8));
+    assert_eq!((s.resolved_relations, s.ref_relations, s.refs), (20, 9, 7));
     assert_eq!(
         (
             s.route_matches,
@@ -175,8 +193,15 @@ fn cross_repo_counts() {
     assert_eq!(
         by("ENOLA_IMPORTS"),
         TypeCount {
-            resolved: 0,
-            unresolved: 3
+            resolved: 1,
+            unresolved: 2
+        }
+    );
+    assert_eq!(
+        by("ENOLA_REQUESTS"),
+        TypeCount {
+            resolved: 2,
+            unresolved: 0
         }
     );
     assert_eq!(
@@ -205,7 +230,7 @@ fn cross_repo_counts() {
 
 #[test]
 fn shared_refs_collect_their_callers() {
-    let p = golden("cross-repo-v0.5.3");
+    let p = golden("cross-repo-v0.5.11");
     assert!(p.refs.iter().any(|r| r.target == "net/http.Get"));
     let callers: Vec<&str> = group(&p, RelType::Calls, Target::Ref)
         .iter()
@@ -219,7 +244,7 @@ fn shared_refs_collect_their_callers() {
 
 #[test]
 fn prefixed_paths_and_modules() {
-    let p = golden("cross-repo-v0.5.3");
+    let p = golden("cross-repo-v0.5.11");
     let module = p
         .facts
         .iter()
@@ -247,11 +272,13 @@ fn prefixed_paths_and_modules() {
 
 #[test]
 fn single_repo_paths_are_unprefixed() {
-    let p = golden("orders-api-v0.5.3");
+    let p = golden("orders-api-v0.5.11");
     assert_eq!(p.stats.repos, ["orders-api"]);
     assert!(p
         .facts
         .iter()
+        // An `extraction` fact's file is the repository itself, not a path in it.
+        .filter(|f| f.kind != "extraction")
         .filter_map(|f| f.repo_file.as_deref())
         .all(|f| f == "server.go" || f == "go.mod" || f == "."));
     assert!(p.route_matches.is_empty());
@@ -259,8 +286,8 @@ fn single_repo_paths_are_unprefixed() {
 
 #[test]
 fn projection_is_deterministic() {
-    let a = golden("cross-repo-v0.5.3");
-    let b = golden("cross-repo-v0.5.3");
+    let a = golden("cross-repo-v0.5.11");
+    let b = golden("cross-repo-v0.5.11");
     assert_eq!(a, b);
     let rows: Vec<String> = a
         .facts
@@ -467,4 +494,87 @@ fn nested_props_are_not_promoted() {
     .unwrap();
     assert_eq!(p.facts[0].promoted.get("method"), Some(&json!("GET")));
     assert!(!p.facts[0].promoted.contains_key("type"));
+}
+
+#[test]
+fn refs_and_edges_carry_the_stated_origin() {
+    let p = golden("cross-repo-v0.5.11");
+    let origin = |t: &str| {
+        let r = p.refs.iter().find(|r| r.target == t).unwrap();
+        (r.origin.as_deref(), r.origins.len())
+    };
+    assert_eq!(origin("net/http.Get"), (Some("stdlib"), 0));
+    assert_eq!(
+        origin("github.com/gorilla/mux.NewRouter"),
+        (Some("external"), 0)
+    );
+    assert_eq!(p.stats.refs_by_origin["stdlib"], 3);
+    assert_eq!(p.stats.refs_by_origin["external"], 4);
+    assert!(group(&p, RelType::Calls, Target::Ref)
+        .iter()
+        .all(|e| e.origin.is_some()));
+    assert!(group(&p, RelType::Calls, Target::Fact)
+        .iter()
+        .all(|e| e.origin.is_none()));
+}
+
+#[test]
+fn origins_are_never_guessed() {
+    let call = |n: u8, target: &str, origin: Option<&str>| {
+        let mut rel = json!({"kind": "calls", "target": target});
+        if let Some(o) = origin {
+            rel["target_origin"] = json!(o);
+        }
+        json!({"kind":"symbol","name":format!("s{n}"),"repo":"r","id":id(n),"relations":[rel]})
+    };
+    let p = project(&records(&[
+        call(1, "both", Some("external")),
+        call(2, "both", Some("stdlib")),
+        call(3, "partly", Some("stdlib")),
+        call(4, "partly", None),
+        call(5, "unstated", None),
+    ]))
+    .unwrap();
+    let r = |t: &str| p.refs.iter().find(|r| r.target == t).unwrap();
+    assert_eq!(r("both").origin, None, "sources disagree");
+    assert_eq!(r("both").origins, ["external", "stdlib"]);
+    assert_eq!(r("partly").origin.as_deref(), Some("stdlib"));
+    assert_eq!(
+        (&r("unstated").origin, r("unstated").origins.len()),
+        (&None, 0)
+    );
+    let edges: Vec<_> = group(&p, RelType::Calls, Target::Ref)
+        .iter()
+        .map(|e| e.origin.as_deref())
+        .collect();
+    assert_eq!(
+        edges,
+        [Some("external"), Some("stdlib"), Some("stdlib"), None, None],
+        "each edge keeps what its own source states"
+    );
+    assert_eq!(p.stats.refs_by_origin["unknown"], 2);
+}
+
+#[test]
+fn declared_packages_are_queryable() {
+    let p = golden("cross-repo-v0.5.11");
+    let pkg = p
+        .facts
+        .iter()
+        .find(|f| f.name == "pkg:golang/github.com/gorilla/mux")
+        .unwrap();
+    assert_eq!(pkg.promoted["type"], "package");
+    assert_eq!(pkg.promoted["resolved_version"], "v1.8.1");
+    assert_eq!(pkg.promoted["ecosystem"], "go");
+    assert_eq!(pkg.promoted["dev"], false);
+    assert!(group(&p, RelType::Imports, Target::Fact)
+        .iter()
+        .any(|e| e.dst == pkg.enola_id));
+
+    // An unread lockfile leaves `resolved_version` empty: absent, not "".
+    let p = project(&records(&[json!({"kind":"dependency","name":"pkg:npm/x","repo":"r","id":id(1),
+        "props":{"type":"package","constraint":"^1","resolved_version":"","unresolved_lock":"pnpm-lock.yaml"}})]))
+    .unwrap();
+    assert!(!p.facts[0].promoted.contains_key("resolved_version"));
+    assert_eq!(p.facts[0].promoted["unresolved_lock"], "pnpm-lock.yaml");
 }
