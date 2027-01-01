@@ -451,7 +451,7 @@ Original Phase 4 scope:
 
 ## Maintenance log
 
-### 2027-01-01: Enola 0.5.11, Relate 1.7.0 (unreleased)
+### 2027-01-01: Enola 0.5.11, Relate 1.7.0 (v0.2.0)
 
 - **Enola 0.5.3 → 0.5.11** (D17 flow). What changed for us:
   - A new relation kind, `requests`, gets its own type, `ENOLA_REQUESTS`. The projection is now `v2`.
